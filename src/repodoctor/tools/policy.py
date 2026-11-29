@@ -28,7 +28,8 @@ POLICY_FILES = (
 )
 _AI = re.compile(
     r"\bAI\b|\bLLMs?\b|large language model|copilot|chatgpt|generative"
-    r"|machine[- ]generated",
+    r"|machine[- ]generated|\bcode[- ]?agents?\b|\bautonomous (?:ai )?agents?\b|\bagentic\b"
+    r"|\bagent[- ](?:written|generated|authored|driven)\b|\bvibe[- ]?cod\w+",
     re.I,
 )
 MAX_FILE_BYTES = 200_000

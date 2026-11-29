@@ -58,7 +58,7 @@ _DISCOURAGE = re.compile(
 )
 _POLICY_BLOCK = re.compile(
     r"\bnot (?:accept|allow|permit)\w*|\b(?:banned?|prohibit\w*|forbid\w*|disallow\w*)\b"
-    r"|\bwill be (?:closed|rejected)\b"
+    r"|\bwill (?:probably |likely |most likely )?be (?:closed|rejected)\b"
     r"|\b(?:do not|don't|must not|never) (?:submit|use|send|contribute|open|post)\b"
     r"|\bno (?:ai|llm)\b",
     re.I,
@@ -95,6 +95,7 @@ _CHANGES = (
     "CHANGELOG", "CHANGELOG.md", "CHANGELOG.rst", "CHANGES", "CHANGES.rst", "CHANGES.md",
     "HISTORY.md", "HISTORY.rst", "NEWS",
 )
+_TRAILER = re.compile(r"co-?authored|trailer", re.I)
 
 
 def _parse_time(value: str) -> datetime | None:
@@ -197,8 +198,15 @@ def triage_repo(repo: RepoInfo) -> Report:
 def policy_findings(hits: list[str]) -> list[Finding]:
     if not hits:
         return []
-    blocking = [h for h in hits if _POLICY_BLOCK.search(h.split(": ", 1)[-1])]
-    hard = [h for h in blocking if not _SUPERVISED.search(h.split(": ", 1)[-1])]
+
+    def body(h: str) -> str:
+        return h.split(": ", 1)[-1]
+
+    # a rule about commit trailers ("no LLM bots in Co-authored-by") is not a ban
+    blocking = [
+        h for h in hits if _POLICY_BLOCK.search(body(h)) and not _TRAILER.search(body(h))
+    ]
+    hard = [h for h in blocking if not _SUPERVISED.search(body(h))]
     if hard:
         return [Finding(
             "skip", "policy_blocks_ai",
@@ -217,17 +225,26 @@ def policy_findings(hits: list[str]) -> list[Finding]:
     )]
 
 
-def remote_policy_hits(client: httpx.Client, ref: IssueRef, branch: str) -> list[str]:
+def remote_policy_scan(
+    client: httpx.Client, ref: IssueRef, branch: str
+) -> tuple[list[str], list[tuple[str, int]]]:
+    """Return AI-related lines and the length of every policy file that was read."""
     hits: list[str] = []
+    read: list[tuple[str, int]] = []
     for rel in POLICY_FILES:
         try:
             text = fetch_file_text(client, ref, rel, branch)
         except GitHubError:
             continue   # the file does not exist (or could not be read)
+        read.append((rel, len(text)))
         hits += scan_text(rel, text, MAX_POLICY_HITS - len(hits))
         if len(hits) >= MAX_POLICY_HITS:
             break
-    return hits
+    return hits, read
+
+
+def remote_policy_hits(client: httpx.Client, ref: IssueRef, branch: str) -> list[str]:
+    return remote_policy_scan(client, ref, branch)[0]
 
 
 def ai_thread_findings(threads: list[tuple[int, str, bool]]) -> tuple[list[str], list[Finding]]:
@@ -379,8 +396,15 @@ def repo_level(
     report.extend(health.findings)
     if report.verdict == "skip":
         return RepoLevel(repo, report, [], [], stats)
-    hits = remote_policy_hits(client, IssueRef(owner, name, 0), repo.default_branch)
+    hits, read = remote_policy_scan(client, IssueRef(owner, name, 0), repo.default_branch)
     report.extend(policy_findings(hits))
+    if not hits:
+        names = ", ".join(f"{p} ({n:,} chars)" for p, n in read) or "none found"
+        report.add(
+            "info", "policy_read",
+            f"No AI-related lines in the policy files read: {names}. "
+            "That is not an invitation: read the contributing guide yourself.",
+        )
     threads, thread_findings = _ai_threads(client, full_name)
     report.extend(thread_findings)
     return RepoLevel(repo, report, hits, threads, stats)
@@ -418,8 +442,15 @@ def run_triage(
         return TriageResult(report, issue, repo, [], [])
 
     report.extend(triage_links(linked_pull_requests(client, ref)).findings)
-    hits = remote_policy_hits(client, ref, repo.default_branch)
+    hits, read = remote_policy_scan(client, ref, repo.default_branch)
     report.extend(policy_findings(hits))
+    if not hits:
+        names = ", ".join(f"{p} ({n:,} chars)" for p, n in read) or "none found"
+        report.add(
+            "info", "policy_read",
+            f"No AI-related lines in the policy files read: {names}. "
+            "That is not an invitation: read the contributing guide yourself.",
+        )
     threads, thread_findings = _ai_threads(client, ref.full_name)
     report.extend(thread_findings)
     return TriageResult(report, issue, repo, hits, threads)
@@ -484,3 +515,4 @@ def scan_repo(
         ))
     rows.sort(key=lambda r: (_ORDER[r.verdict], not r.maintainer))   # stable within groups
     return ScanResult(level.repo, level.report, level.policy_hits, rows, level.ai_threads)
+

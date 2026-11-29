@@ -14,12 +14,14 @@ from repodoctor.tools.triage import (
     activity_findings,
     notice_findings,
     policy_findings,
+    repo_level,
     run_triage,
     triage_issue,
     triage_links,
     triage_repo,
     scan_repo,
     ai_thread_findings,
+    scan_text,
 )
 
 NOW = datetime(2026, 11, 10, tzinfo=UTC)
@@ -213,6 +215,13 @@ def test_scan_skips_issues_that_already_have_an_open_fixing_pr():
     assert row.verdict == "skip" and "Open PR #9" in row.notes[0]
 
 
+def test_triage_names_the_policy_files_it_read_when_it_finds_nothing():
+    texts = {"/repos/o/r/contents/CONTRIBUTING.md": "Be kind.\nRun the tests.\n"}
+    level = repo_level(mock_client(scan_routes([list_item(1)]), texts), "o/r", NOW)
+    (f,) = [f for f in level.report.findings if f.code == "policy_read"]
+    assert f.level == "info" and "CONTRIBUTING.md (24 chars)" in f.message
+
+
 def test_scan_stops_for_an_archived_repository():
     result = scan_repo(mock_client(scan_routes([list_item(1)], archived=True)), "o/r", now=NOW)
     assert result.repo_report.verdict == "skip" and result.rows == []
@@ -308,3 +317,23 @@ def test_scan_stops_for_a_project_that_ended_maintenance():
     texts = {"/repos/o/r/contents/README.md": "# lib\n\nThis project is no longer maintained.\n"}
     result = scan_repo(mock_client(scan_routes([list_item(1)]), texts), "o/r", now=NOW)
     assert result.repo_report.verdict == "skip" and result.rows == []
+
+def test_a_policy_against_code_agents_blocks_the_project():
+    hits = ["CONTRIBUTING.md:12: > **we ask that new users do not submit pure code agent PRs** at this time."]
+    (f,) = policy_findings(hits)
+    assert (f.level, f.code) == ("skip", "policy_blocks_ai")
+    probably = ["PR_TEMPLATE.md:3: PRs that appear to be agent-written will probably be closed without review"]
+    assert policy_findings(probably)[0].level == "skip"
+
+
+def test_policy_scan_recognises_agent_wording():
+    text = (
+        "Intro\nWe ask that new users do not submit pure code agent PRs.\n"
+        "PRs that look agent-written will probably be closed.\nPlain line.\n"
+    )
+    hits = scan_text("CONTRIBUTING.md", text)
+    assert [h.split(": ", 1)[0] for h in hits] == ["CONTRIBUTING.md:2", "CONTRIBUTING.md:3"]
+
+def test_a_line_about_co_authored_by_trailers_does_not_block_the_project():
+    (f,) = policy_findings(["AI_POLICY.md:14: >   No LLM bots in `Co-authored-by:`s."])
+    assert (f.level, f.code) == ("warn", "policy_mentions_ai")
