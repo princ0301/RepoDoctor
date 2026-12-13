@@ -39,6 +39,7 @@
   "pytest-dev/pytest": {
     "drop_args": ["-p", "no:cacheprovider"],
     "extra_args": ["-n", "4"],
+    "install_packages": ["pytest-xdist>=2.1.0"],
     "version_overrides": {
       "8.0": {
         "install_env": {"SETUPTOOLS_SCM_PRETEND_VERSION": "8.0.0"}

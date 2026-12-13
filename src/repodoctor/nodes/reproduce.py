@@ -40,10 +40,38 @@ def static_problem(test: ReproTest) -> str | None:
             tree = ast.parse(test.code)
     except SyntaxError as e:
         return f"The test file has a syntax error: {e}"
-    funcs = {n.name for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
-    if test.test_name not in funcs:
-        return f"The file does not define a top-level function named {test.test_name}."
+    if not _pytest_test_paths(tree, test.test_name):
+        return f"The file does not define a pytest-collectable test named {test.test_name}."
     return None
+
+
+def _pytest_test_paths(tree: ast.Module, name: str | None = None) -> list[list[str]]:
+    """Return pytest-collectable module functions and methods in Test* classes."""
+    paths: list[list[str]] = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if node.name.startswith("test") and (name is None or node.name == name):
+                paths.append([node.name])
+        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            for member in node.body:
+                if (
+                    isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
+                    and member.name.startswith("test")
+                    and (name is None or member.name == name)
+                ):
+                    paths.append([node.name, member.name])
+    return paths
+
+
+def _pytest_node_id(rel: str, test: ReproTest) -> str:
+    """Build a node id that also works for a test method inside a Test* class."""
+    try:
+        tree = ast.parse(test.code)
+    except SyntaxError:
+        return f"{rel}::{test.test_name}"
+    paths = _pytest_test_paths(tree, test.test_name)
+    path = paths[0] if paths else [test.test_name]
+    return f"{rel}::{'::'.join(path)}"
 
 
 def _normalize_test_name(test: ReproTest) -> ReproTest:
@@ -56,17 +84,24 @@ def _normalize_test_name(test: ReproTest) -> ReproTest:
         n for n in tree.body
         if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
     ]
-    names = {n.name for n in functions}
+    function_nodes = list(functions)
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            function_nodes.extend(
+                member for member in node.body
+                if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
+            )
+    names = {n.name for n in function_nodes}
     if test.test_name.startswith("test") and test.test_name in names:
         return test
 
-    pytest_functions = [n for n in functions if n.name.startswith("test")]
-    if len(pytest_functions) == 1:
-        return test.model_copy(update={"test_name": pytest_functions[0].name})
-    if not pytest_functions and len(functions) == 1:
+    pytest_paths = _pytest_test_paths(tree)
+    if len(pytest_paths) == 1:
+        return test.model_copy(update={"test_name": pytest_paths[0][-1]})
+    if not pytest_paths and len(function_nodes) == 1:
         # Some model responses name the sole test function inconsistently in the
         # schema and code. Rename that one declaration so pytest can collect it.
-        node = functions[0]
+        node = function_nodes[0]
         lines = test.code.splitlines()
         line = lines[node.lineno - 1]
         prefix, sep, suffix = line.partition(node.name)
@@ -212,7 +247,7 @@ def make_reproduce(deps: Deps):
 
             test = _normalize_test_name(test)
             problem = static_problem(test)
-            node_id = f"{rel}::{test.test_name}"
+            node_id = _pytest_node_id(rel, test)
             res = None
             if problem is None:
                 path = root / rel
