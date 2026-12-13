@@ -1,11 +1,49 @@
 {
+  "astropy/astropy": {
+    "version_overrides": {
+      "4.3": {
+        "python_image": "python:3.9.20-slim",
+        "build_constraints": ["setuptools==68.0.0", "numpy==1.25.2", "Cython<3"],
+        "install_packages": [
+          "attrs==23.1.0", "coverage==7.6.2", "exceptiongroup==1.1.3",
+          "execnet==2.0.2", "hypothesis==6.82.6", "iniconfig==2.0.0",
+          "numpy==1.25.2", "packaging==23.1", "pluggy==1.3.0", "psutil==5.9.5",
+          "pyerfa==2.0.0.3", "pytest==7.4.0", "pytest-arraydiff==0.5.0",
+          "pytest-astropy==0.10.0", "pytest-astropy-header==0.2.2", "pytest-cov==4.1.0",
+          "pytest-doctestplus==1.0.0", "pytest-filter-subpackage==0.1.2",
+          "pytest-mock==3.11.1", "pytest-openfiles==0.5.0", "pytest-remotedata==0.4.0",
+          "pytest-xdist==3.3.1", "PyYAML==6.0.1", "setuptools==68.0.0",
+          "sortedcontainers==2.4.0", "tomli==2.0.1", "Cython<3"
+        ]
+      }
+    },
+    "reason": "Astropy 4.3 SWE-bench tasks use the Python 3.9 test environment"
+  },
   "pallets/werkzeug": {
     "ignore": ["tests/test_serving.py"],
     "reason": "starts servers and a reloader; test_reloader_sys_path[watchdog] hangs in the sandbox"
   },
+  "pallets/flask": {
+    "requirement_files": ["requirements/tests.txt"],
+    "version_overrides": {
+      "2.3": {"python_image": "python:3.11.11-slim"}
+    },
+    "reason": "use the project test dependencies and Python 3.11; pytest 7.3 treats Python 3.12's ast.Str deprecation as an error"
+  },
+  "psf/requests": {
+    "version_overrides": {
+      "2.10": {"python_image": "python:3.9.20-slim"}
+    },
+    "reason": "Requests 2.10's vendored urllib3 uses collections.Mapping, removed in Python 3.10"
+  },
   "pytest-dev/pytest": {
     "drop_args": ["-p", "no:cacheprovider"],
     "extra_args": ["-n", "4"],
-    "reason": "the cache fixture needs the cache plugin; 4,800 tests take about 10 minutes serially and the project supports xdist (match -n to SANDBOX_CPUS)"
+    "version_overrides": {
+      "8.0": {
+        "install_env": {"SETUPTOOLS_SCM_PRETEND_VERSION": "8.0.0"}
+      }
+    },
+    "reason": "the cache fixture needs the cache plugin; the 8.0 task also needs its real SCM version to satisfy pytest's minversion check"
   }
 }

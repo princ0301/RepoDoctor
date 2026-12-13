@@ -30,7 +30,7 @@ from repodoctor.tools.repo import (
     remove_dir,
 )
 from repodoctor.tools.repo_config import apply_overrides
-from repodoctor.tools.sandbox import Sandbox, ensure_image
+from repodoctor.tools.sandbox import Sandbox
 from repodoctor.tracing import CallCounter, run_config
 
 PostHook = Callable[[Sandbox, ProjectInfo, Path, dict], dict | None]
@@ -47,6 +47,9 @@ class FixRequest:
     issue_body: str
     # pytest node ids that must pass after the fix; empty = the agent writes the test
     target_tests: list[str] = field(default_factory=list)
+    repo: str | None = None        # optional "owner/name" for repository-specific overrides
+    version: str | None = None     # optional project version for benchmark environment overrides
+    external_grader: bool = False  # skip full-suite checks when another harness grades the patch
 
 
 @dataclass
@@ -123,11 +126,13 @@ def execute(
     post: PostHook | None = None,
     progress: Callable[[str], None] | None = None,
     repo: str | None = None,
+    version: str | None = None,
+    external_grader: bool = False,
 ) -> dict:
     info = detect_project(workdir)
     if not info.supported:
         raise RunnerError(f"unsupported project: {info.reason}")
-    info = apply_overrides(info, repo) if repo else info
+    info = apply_overrides(info, repo, version=version) if repo else info
 
     # Build models first: config and credential problems should fail before Docker starts.
     tools = make_search_tools(workdir)
@@ -136,8 +141,10 @@ def execute(
     fixer = build_chain("fix", settings, schema=FixProposal)
     repro_writer = build_chain("fix", settings, schema=ReproTest)
 
-    ensure_image()
-    with Sandbox(workdir, memory=settings.sandbox_memory, cpus=settings.sandbox_cpus) as sb:
+    with Sandbox(
+        workdir, memory=settings.sandbox_memory, cpus=settings.sandbox_cpus,
+        python_image=info.python_image,
+    ) as sb:
         deps = Deps(
             settings=settings, sandbox=sb, info=info, workdir=workdir, tools=tools,
             explorer=explorer, summarizer=summarizer, fixer=fixer, repro_writer=repro_writer,
@@ -155,6 +162,8 @@ def execute(
         counter = CallCounter()
         config["callbacks"] = [counter]
         initial: dict = {"issue_title": title, "issue_body": body}
+        if external_grader:
+            initial["external_grader"] = True
         if targets:
             initial["target_tests"] = list(targets)
 
@@ -180,8 +189,11 @@ def run_fix(
         workdir, req.issue_title, req.issue_body, req.target_tests, settings,
         run_name=f"fix:{req.repo_dir.name}",
         tags=["local"],
-        metadata={"repo": req.repo_dir.name},
+        metadata={"repo": req.repo or req.repo_dir.name},
         progress=progress,
+        repo=req.repo,
+        version=req.version,
+        external_grader=req.external_grader,
     )
 
 

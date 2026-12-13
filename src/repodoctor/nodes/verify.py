@@ -31,6 +31,37 @@ def make_verify(deps: Deps):
                 False, f"The target test(s) {label} after your edits. Output:\n{res.output}"
             )
 
+        if state.get("external_grader"):
+            for test_file, baseline_data in state.get("focused_baseline", {}).items():
+                focused, report = deps.sandbox.run_suite(
+                    deps.info,
+                    args=[test_file],
+                    timeout=s.sandbox_timeout_s,
+                )
+                if report is None or focused.timed_out:
+                    return finish(
+                        False,
+                        f"Related regression tests could not be verified ({test_file}):\n"
+                        f"{focused.output}",
+                    )
+                regressions = new_failures(SuiteReport(**baseline_data), report)
+                if regressions:
+                    lines = [
+                        f"- {name}: {detail}"
+                        for name, detail in list(regressions.items())[:10]
+                    ]
+                    return finish(
+                        False,
+                        f"Your fix broke tests that passed in {test_file}:\n"
+                        + "\n".join(lines),
+                        list(regressions),
+                    )
+            return finish(
+                True,
+                "The target test passes and no focused related tests regressed; "
+                "the external benchmark will grade the patch.",
+            )
+
         # 2. Full suite, compared against the baseline (pre-existing failures are ignored).
         res, report = deps.sandbox.run_suite(deps.info, timeout=s.sandbox_timeout_s)
         if report is None:

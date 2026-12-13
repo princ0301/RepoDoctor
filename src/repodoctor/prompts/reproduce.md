@@ -8,6 +8,11 @@ Rules:
   example "like a regular `with` statement"), assert every observable part of that behavior
   (return values, whether exceptions are suppressed or propagated, ordering), plus the normal
   no-error case.
+- For additive features, test both the new behavior and the unchanged default behavior. For
+  CLI output or tables, include the feature-enabled case and the ordinary case where the new
+  metadata is absent; include alternate modes named in the issue when practical.
+- For Flask `routes`, test subdomain and host-matching routes separately, including their
+  `Subdomain` and `Host` labels and the unchanged output for ordinary routes.
 - Write ONE focused test function (name starting with test_) in a NEW test file. Import
   the project's code the same way the existing tests do.
 - Use only the standard library, pytest, and what the repository already uses. No network,

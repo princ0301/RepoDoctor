@@ -2,13 +2,19 @@
 
 import ast
 import warnings
+from dataclasses import asdict
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
 from repodoctor.deps import Deps
-from repodoctor.nodes.util import clip, is_malformed_output, render_files
+from repodoctor.nodes.util import (
+    clip,
+    is_malformed_output,
+    related_test_files,
+    render_files,
+)
 from repodoctor.prompts import load_prompt
 from repodoctor.schemas import ReproTest
 from repodoctor.state import RepoDoctorState
@@ -38,6 +44,40 @@ def static_problem(test: ReproTest) -> str | None:
     if test.test_name not in funcs:
         return f"The file does not define a top-level function named {test.test_name}."
     return None
+
+
+def _normalize_test_name(test: ReproTest) -> ReproTest:
+    """Repair a mismatched structured name when the generated file is unambiguous."""
+    try:
+        tree = ast.parse(test.code)
+    except SyntaxError:
+        return test  # static_problem() will return the useful syntax error
+    functions = [
+        n for n in tree.body
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    names = {n.name for n in functions}
+    if test.test_name.startswith("test") and test.test_name in names:
+        return test
+
+    pytest_functions = [n for n in functions if n.name.startswith("test")]
+    if len(pytest_functions) == 1:
+        return test.model_copy(update={"test_name": pytest_functions[0].name})
+    if not pytest_functions and len(functions) == 1:
+        # Some model responses name the sole test function inconsistently in the
+        # schema and code. Rename that one declaration so pytest can collect it.
+        node = functions[0]
+        lines = test.code.splitlines()
+        line = lines[node.lineno - 1]
+        prefix, sep, suffix = line.partition(node.name)
+        if sep:
+            test_name = "test_repodoctor_repro"
+            lines[node.lineno - 1] = prefix + test_name + suffix
+            return test.model_copy(update={
+                "test_name": test_name,
+                "code": "\n".join(lines),
+            })
+    return test
 
 
 def check_repro(res: ExecResult, report: SuiteReport | None) -> str | None:
@@ -120,8 +160,23 @@ def make_reproduce(deps: Deps):
             return {}  # the user supplied the failing test; setup already validated it
 
         root, s = deps.workdir, deps.settings
-        rel = f"{_tests_dir(root)}/{REPRO_FILE_NAME}"
+        # Keep the generated test at the repository root. Putting it under tests/
+        # causes pytest to load that directory's conftest.py and tests package
+        # before it can execute the repro. Legacy repos often have broken or
+        # version-sensitive collection hooks there, which are unrelated to the
+        # issue and otherwise consume all repro attempts.
+        rel = REPRO_FILE_NAME
         style = _style_example(root, state.get("relevant_files", []), _tests_dir(root))
+        focused_baseline: dict[str, dict] = {}
+        if state.get("external_grader"):
+            for test_file in related_test_files(root, state.get("relevant_files", [])):
+                result, report = deps.sandbox.run_suite(
+                    deps.info,
+                    args=[test_file],
+                    timeout=min(s.sandbox_timeout_s, 180),
+                )
+                if report is not None and not result.timed_out and result.exit_code in (0, 1):
+                    focused_baseline[test_file] = asdict(report)
         rejections: list[str] = []
         last_problem = ""
 
@@ -132,6 +187,13 @@ def make_reproduce(deps: Deps):
                     [SystemMessage(system), HumanMessage(request)], config
                 )
             except Exception as e:
+                if isinstance(e, TimeoutError):
+                    last_problem = f"model call timed out ({e})"
+                    rejections.append(
+                        f"Attempt {attempt} timed out before returning a test. "
+                        "Retry with a concise, focused test response."
+                    )
+                    continue
                 if not is_malformed_output(e):
                     return {"error": f"The reproduce model failed: {type(e).__name__}: {e}"}
                 last_problem = f"unparseable model output ({type(e).__name__})"
@@ -148,6 +210,7 @@ def make_reproduce(deps: Deps):
                 )
                 continue
 
+            test = _normalize_test_name(test)
             problem = static_problem(test)
             node_id = f"{rel}::{test.test_name}"
             res = None
@@ -167,6 +230,7 @@ def make_reproduce(deps: Deps):
                     "target_failure": res.output,
                     "repro_file": rel,
                     "repro_attempts": attempt,
+                    "focused_baseline": focused_baseline,
                 }
 
             last_problem = problem or ""

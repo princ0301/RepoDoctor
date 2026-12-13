@@ -6,6 +6,7 @@ class RepoDoctorState(TypedDict, total=False):
     issue_title: str
     issue_body: str
     target_tests: list[str]      # pytest node ids that must pass after the fix
+    external_grader: bool        # benchmark harness grades final patch independently
 
     # setup
     baseline: dict               # SuiteReport as a dict
@@ -15,6 +16,7 @@ class RepoDoctorState(TypedDict, total=False):
     base_sha: str                # commit before the agent changed anything
     repro_file: str              # generated test file (when the agent wrote the test)
     repro_attempts: int
+    focused_baseline: dict       # baseline reports for related test files
     full_diff: str               # base..working tree: generated test + fix
 
     # explore

@@ -4,6 +4,7 @@ from repodoctor.deps import Deps
 from repodoctor.state import RepoDoctorState
 from repodoctor.tools.repo import head_sha, list_untracked
 from repodoctor.tools.sandbox import ExecResult
+from repodoctor.tools.testreport import SuiteReport
 
 
 def _why(r: ExecResult) -> str:
@@ -19,12 +20,15 @@ def make_setup(deps: Deps):
             return {"error": f"Dependency install failed ({_why(r)}):\n{r.output}"}
         sb.lock_network()
 
-        result, baseline = sb.run_suite(deps.info, timeout=s.sandbox_timeout_s)
-        if baseline is None:
-            return {
-                "error": f"The baseline test run produced no report ({_why(result)}):\n"
-                f"{result.output}"
-            }
+        if state.get("external_grader"):
+            baseline = SuiteReport()
+        else:
+            result, baseline = sb.run_suite(deps.info, timeout=s.sandbox_timeout_s)
+            if baseline is None:
+                return {
+                    "error": f"The baseline test run produced no report ({_why(result)}):\n"
+                    f"{result.output}"
+                }
 
         out: dict = {
             "baseline": asdict(baseline),

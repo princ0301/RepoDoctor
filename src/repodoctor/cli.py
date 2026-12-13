@@ -31,6 +31,7 @@ from repodoctor.evals.run import (
     run_eval,
     summarize,
 )
+from repodoctor.evals.swebench import run_swebench
 from repodoctor.graph import build_hello_graph
 from repodoctor.models import ENDPOINTS, ModelConfigError, make_chat_model, probe, role_specs
 from repodoctor.runner import (
@@ -802,6 +803,53 @@ def eval_run(
         done=done, log=typer.echo,
     )
     typer.echo("\n" + summarize(load_results(results_file), scope_ids=_scope_ids()))
+
+
+@app.command("swebench-run")
+def swebench_run(
+    dataset: Path = typer.Option(..., "--dataset", exists=True, dir_okay=False,
+                                 help="SWE-bench dataset in JSONL format"),
+    output: Path = typer.Option(Path(".repodoctor/swebench/predictions.jsonl"), "--output"),
+    limit: int = typer.Option(0, help="Run only the first N selected instances (0 = all)"),
+    only: list[str] | None = typer.Option(None, "--only", help="SWE-bench instance id(s)"),
+    only_file: Path | None = typer.Option(
+        None, "--only-file", exists=True, dir_okay=False,
+        help="Text file containing one SWE-bench instance id per line",
+    ),
+    grader_feedback_file: Path | None = typer.Option(
+        None, "--grader-feedback-file", exists=True, dir_okay=False,
+        help="Official grader failure output for one selected instance",
+    ),
+    model_name: str = typer.Option("RepoDoctor", "--model-name"),
+    run_timeout: int = typer.Option(1800, "--run-timeout", min=1,
+                                    help="Agent wall-clock budget per instance in seconds"),
+    resume: bool = typer.Option(False, "--resume", help="Reuse saved predictions in --output"),
+) -> None:
+    """Generate patches for SWE-bench; score them separately with the official harness."""
+    try:
+        selected = list(only or [])
+        if only_file:
+            for line in only_file.read_text(encoding="utf-8").splitlines():
+                instance_id = line.strip().lstrip("\ufeff")
+                if instance_id and not instance_id.startswith("#"):
+                    selected.append(instance_id)
+        grader_feedback = (
+            grader_feedback_file.read_text(encoding="utf-8-sig")
+            if grader_feedback_file
+            else ""
+        )
+        count = run_swebench(
+            dataset, output, get_settings(), limit=limit,
+            instance_ids=set(selected) if selected else None, model_name=model_name,
+            run_timeout_s=run_timeout,
+            resume=resume,
+            grader_feedback=grader_feedback,
+            log=typer.echo,
+        )
+    except (RunnerError, GitError, RepoNotAllowed, ValueError) as e:
+        typer.echo(f"ERROR   {type(e).__name__}: {e}")
+        raise typer.Exit(1) from e
+    typer.echo(f"Wrote {count} SWE-bench prediction(s) to {output}")
 
 
 @app.command("eval-compare")

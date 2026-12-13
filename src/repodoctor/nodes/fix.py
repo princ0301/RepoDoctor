@@ -14,6 +14,7 @@ from repodoctor.nodes.util import (
     repo_file_list,
     test_file_of,
 )
+from repodoctor.tools.paths import safe_resolve
 from repodoctor.prompts import load_prompt
 from repodoctor.schemas import Edit
 from repodoctor.state import RepoDoctorState
@@ -92,7 +93,11 @@ def _apply(root: Path, edits: list[Edit], protected: set[str]) -> PatchResult:
 
 
 def _no_edits_message(
-    wanted: list[str], shown: list[str], omitted: list[str], unknown: list[str]
+    root: Path,
+    wanted: list[str],
+    shown: list[str],
+    omitted: list[str],
+    unknown: list[str],
 ) -> str:
     parts = ["No edits were proposed."]
     if shown:
@@ -109,6 +114,19 @@ def _no_edits_message(
             f"These paths in need_more_files do not exist: {', '.join(unknown)}. "
             "Use paths exactly as listed under 'Repository files'."
         )
+        for path in unknown:
+            parent = Path(path.replace("\\", "/")).parent.as_posix()
+            directory = safe_resolve(root, parent)
+            if directory is not None and directory.is_dir():
+                siblings = sorted(
+                    child.relative_to(root).as_posix()
+                    for child in directory.glob("*.py")
+                )
+                if siblings:
+                    parts.append(
+                        f"Python files in {parent}: {', '.join(siblings)}. "
+                        "Choose the exact relevant path from this list."
+                    )
     if omitted and not wanted:
         parts.append(
             f"Not shown because of the context budget: {', '.join(omitted)}. List what you "
@@ -126,7 +144,7 @@ def _no_edits_message(
 def _failed_attempt(state: RepoDoctorState, attempt: int, message: str) -> dict:
     entry = {"attempt": attempt, "reasoning": "", "edits": [], "patch_errors": [message]}
     return {
-        "attempts": attempt, "diff": "", "patch_errors": [message],
+        "attempts": attempt, "diff": state.get("diff", ""), "patch_errors": [message],
         "history": [*state.get("history", []), entry],
     }
 
@@ -172,6 +190,12 @@ def make_fix(deps: Deps):
                     [SystemMessage(system), HumanMessage(request)], config
                 )
             except Exception as e:
+                if isinstance(e, TimeoutError):
+                    return _failed_attempt(
+                        state,
+                        attempt,
+                        f"The fix model call timed out ({e}). Retry with a concise edit proposal.",
+                    )
                 if not is_malformed_output(e):
                     return {"error": f"The fix model failed on attempt {attempt}: "
                             f"{type(e).__name__}: {e}"}
@@ -197,7 +221,9 @@ def make_fix(deps: Deps):
             something_new = any(f not in relevant or f in omitted for f in wanted)
             relevant = [*wanted, *(f for f in relevant if f not in wanted)][:MAX_CONTEXT_FILES]
             if not something_new or round_no == rounds:
-                no_edit_message = _no_edits_message(wanted, shown, omitted, unknown)
+                no_edit_message = _no_edits_message(
+                    root, wanted, shown, omitted, unknown
+                )
                 break
 
         protected = set(_target_files(list(state["target_tests"])))

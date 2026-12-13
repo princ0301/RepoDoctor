@@ -32,7 +32,6 @@ from repodoctor.tools.policy import POLICY_FILES, scan_text
 
 STALE_DAYS = 730
 INACTIVE_DAYS = 90
-MAX_POLICY_HITS = 8
 NOTICE_CHARS = 3000
 
 _BLOCKING_LABEL = re.compile(
@@ -94,6 +93,16 @@ _README = ("README.md", "README.rst", "README.txt", "README")
 _CHANGES = (
     "CHANGELOG", "CHANGELOG.md", "CHANGELOG.rst", "CHANGES", "CHANGES.rst", "CHANGES.md",
     "HISTORY.md", "HISTORY.rst", "NEWS",
+)
+MAX_POLICY_HITS = 14
+PER_FILE_HITS = 6
+MAX_DISCOVERED = 10
+_POLICY_NAME = re.compile(
+    r"contribut|ai[-_ ]?polic|llm[-_ ]?polic|generative[-_ ]ai|agents?\.md$|claude\.md$", re.I
+)
+_POLICY_EXT = (".md", ".mdx", ".rst", ".txt", "")
+_TRANSLATIONS = re.compile(
+    r"(?:^|/)(?:ar|de|es|fr|hi|it|ja|ko|pt|pt-br|ro|ru|te|tr|vi|zh|zh-hans|zh-hant)/", re.I
 )
 _TRAILER = re.compile(r"co-?authored|trailer", re.I)
 
@@ -225,19 +234,43 @@ def policy_findings(hits: list[str]) -> list[Finding]:
     )]
 
 
+def policy_candidates(
+    client: httpx.Client, full_name: str, branch: str, known: tuple[str, ...] = tuple(POLICY_FILES)
+) -> list[str]:
+    """Policy-like files anywhere in the repository (a contributing guide is often under docs/)."""
+    try:
+        data = _get(client, f"/repos/{full_name}/git/trees/{branch}", recursive=1)
+    except GitHubError:
+        return []
+    found: list[str] = []
+    for entry in data.get("tree", []):
+        path = entry.get("path", "")
+        if entry.get("type") != "blob" or path in known or path.count("/") > 4:
+            continue
+        base = path.rsplit("/", 1)[-1]
+        ext = f".{base.rpartition('.')[2]}" if "." in base else ""
+        if ext.lower() not in _POLICY_EXT or not _POLICY_NAME.search(base):
+            continue
+        if _TRANSLATIONS.search(path) or path.startswith(("tests/", "test/")):
+            continue
+        found.append(path)
+    found.sort(key=lambda p: (p.count("/"), len(p), p))
+    return found[:MAX_DISCOVERED]
+
+
 def remote_policy_scan(
     client: httpx.Client, ref: IssueRef, branch: str
 ) -> tuple[list[str], list[tuple[str, int]]]:
-    """Return AI-related lines and the length of every policy file that was read."""
+    """(AI-related lines, (file, length) of every policy file that was actually read)."""
     hits: list[str] = []
     read: list[tuple[str, int]] = []
-    for rel in POLICY_FILES:
+    for rel in [*POLICY_FILES, *policy_candidates(client, ref.full_name, branch)]:
         try:
             text = fetch_file_text(client, ref, rel, branch)
         except GitHubError:
             continue   # the file does not exist (or could not be read)
         read.append((rel, len(text)))
-        hits += scan_text(rel, text, MAX_POLICY_HITS - len(hits))
+        hits += scan_text(rel, text, PER_FILE_HITS)
         if len(hits) >= MAX_POLICY_HITS:
             break
     return hits, read
@@ -400,10 +433,13 @@ def repo_level(
     report.extend(policy_findings(hits))
     if not hits:
         names = ", ".join(f"{p} ({n:,} chars)" for p, n in read) or "none found"
+        note = "" if read else (
+            " No policy file could be read at all, so there is nothing to base an OK on."
+        )
         report.add(
-            "info", "policy_read",
+            "warn" if not read else "info", "policy_read",
             f"No AI-related lines in the policy files read: {names}. "
-            "That is not an invitation: read the contributing guide yourself.",
+            f"That is not an invitation: read the contributing guide yourself.{note}",
         )
     threads, thread_findings = _ai_threads(client, full_name)
     report.extend(thread_findings)
@@ -446,10 +482,13 @@ def run_triage(
     report.extend(policy_findings(hits))
     if not hits:
         names = ", ".join(f"{p} ({n:,} chars)" for p, n in read) or "none found"
+        note = "" if read else (
+            " No policy file could be read at all, so there is nothing to base an OK on."
+        )
         report.add(
-            "info", "policy_read",
+            "warn" if not read else "info", "policy_read",
             f"No AI-related lines in the policy files read: {names}. "
-            "That is not an invitation: read the contributing guide yourself.",
+            f"That is not an invitation: read the contributing guide yourself.{note}",
         )
     threads, thread_findings = _ai_threads(client, ref.full_name)
     report.extend(thread_findings)

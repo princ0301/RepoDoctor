@@ -22,6 +22,7 @@ from repodoctor.tools.triage import (
     scan_repo,
     ai_thread_findings,
     scan_text,
+    policy_candidates,
 )
 
 NOW = datetime(2026, 11, 10, tzinfo=UTC)
@@ -164,7 +165,8 @@ def test_run_triage_blocks_a_repo_whose_docs_ban_ai():
 
 
 def test_run_triage_passes_a_clean_issue():
-    result = run_triage(mock_client(issue_routes()), REF, me="me", now=NOW)
+    texts = {"/repos/o/r/contents/CONTRIBUTING.md": "Be kind.\nRun the tests.\n"}
+    result = run_triage(mock_client(issue_routes(), texts), REF, me="me", now=NOW)
     assert result.report.verdict == "ok" and result.repo.default_branch == "main"
 
 def test_the_claim_finding_quotes_the_comment():
@@ -337,3 +339,36 @@ def test_policy_scan_recognises_agent_wording():
 def test_a_line_about_co_authored_by_trailers_does_not_block_the_project():
     (f,) = policy_findings(["AI_POLICY.md:14: >   No LLM bots in `Co-authored-by:`s."])
     assert (f.level, f.code) == ("warn", "policy_mentions_ai")
+
+def test_policy_files_are_discovered_anywhere_in_the_tree():
+    tree = {"tree": [
+        {"path": "docs/source/en/contributing.md", "type": "blob"},
+        {"path": "docs/source/ja/contributing.md", "type": "blob"},
+        {"path": "docs/source/en/llm_tutorial.md", "type": "blob"},
+        {"path": "AGENTS.md", "type": "blob"},
+        {"path": "CONTRIBUTING.md", "type": "blob"},        # already in the fixed list
+        {"path": "src/contributing.py", "type": "blob"},
+        {"path": "tests/contributing.md", "type": "blob"},
+        {"path": "docs", "type": "tree"},
+    ]}
+    found = policy_candidates(mock_client({"/repos/o/r/git/trees/main": tree}), "o/r", "main")
+    assert found == ["AGENTS.md", "docs/source/en/contributing.md"]
+
+
+def test_triage_finds_a_policy_kept_in_the_docs_folder():
+    routes = scan_routes([list_item(1)])
+    routes["/repos/o/r/git/trees/main"] = {
+        "tree": [{"path": "docs/source/en/contributing.md", "type": "blob"}]
+    }
+    texts = {"/repos/o/r/contents/docs/source/en/contributing.md": (
+        "# Contributing\n\nWe ask that first-time contributors do not use code agents to create PRs.\n"
+        "PRs that appear agent-written will probably be closed.\n"
+    )}
+    level = repo_level(mock_client(routes, texts), "o/r", NOW)
+    assert any(h.startswith("docs/source/en/contributing.md:3") for h in level.policy_hits)
+    assert level.report.verdict == "skip"
+
+def test_a_project_with_no_readable_policy_file_is_a_warning_not_an_ok():
+    level = repo_level(mock_client(scan_routes([list_item(1)])), "o/r", NOW)
+    (f,) = [f for f in level.report.findings if f.code == "policy_read"]
+    assert f.level == "warn" and "nothing to base an OK on" in f.message

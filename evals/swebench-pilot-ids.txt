@@ -1,0 +1,7 @@
+# Fixed cross-repository pilot: a small mix of Python projects and issue types in SWE-bench Lite.
+astropy__astropy-12907
+django__django-16595
+pallets__flask-5063
+psf__requests-3362
+pytest-dev__pytest-11148
+sympy__sympy-24909

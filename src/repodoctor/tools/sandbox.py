@@ -4,6 +4,7 @@ Uses the docker CLI (no SDK). Lifecycle:
 start -> install (network on) -> lock_network -> run tests (network off) -> destroy.
 """
 
+import re
 import shlex
 import subprocess
 import time
@@ -15,6 +16,7 @@ from repodoctor.tools.repo import ProjectInfo
 from repodoctor.tools.testreport import SuiteReport, parse_junit, parse_outcomes
 
 IMAGE = "repodoctor-sandbox:latest"
+DEFAULT_PYTHON_IMAGE = "python:3.12-slim"
 PIP_CACHE_VOLUME = "repodoctor-pip-cache"
 INSTALL_TIMEOUT_S = 420
 PIP_ENV = "export PIP_DEFAULT_TIMEOUT=30 PIP_RETRIES=5; "
@@ -102,17 +104,30 @@ def docker_available() -> bool:
         return False
 
 
-def image_exists() -> bool:
-    return _docker("image", "inspect", IMAGE, check=False).returncode == 0
+def image_for_python(python_image: str) -> str:
+    if python_image == DEFAULT_PYTHON_IMAGE:
+        return IMAGE
+    tag = re.sub(r"[^a-z0-9]+", "-", python_image.lower()).strip("-")
+    return f"repodoctor-sandbox:{tag}"
 
 
-def ensure_image(rebuild: bool = False) -> None:
-    if not rebuild and image_exists():
+def image_exists(image: str = IMAGE) -> bool:
+    return _docker("image", "inspect", image, check=False).returncode == 0
+
+
+def ensure_image(
+    rebuild: bool = False,
+    *,
+    image: str = IMAGE,
+    python_image: str = DEFAULT_PYTHON_IMAGE,
+) -> None:
+    if not rebuild and image_exists(image):
         return
     if not _DOCKERFILE.is_file():
         raise SandboxError(f"Dockerfile not found: {_DOCKERFILE}")
     _docker(
-        "build", "-t", IMAGE, "-f", str(_DOCKERFILE), str(_DOCKERFILE.parent),
+        "build", "-t", image, "--build-arg", f"PYTHON_IMAGE={python_image}",
+        "-f", str(_DOCKERFILE), str(_DOCKERFILE.parent),
         timeout=BUILD_TIMEOUT_S,
     )
 
@@ -129,7 +144,11 @@ def _container_state(name: str) -> str:
 
 def build_install_commands(root: Path, info: ProjectInfo) -> list[str]:
     """Shell commands that install the project and its test dependencies."""
-    cmds = [f"pip install -r {shlex.quote(r)}" for r in info.requirement_files]
+    cmds = []
+    if info.install_packages:
+        packages = " ".join(shlex.quote(p) for p in info.install_packages)
+        cmds.append(f"pip install {packages}")
+    cmds += [f"pip install -r {shlex.quote(r)}" for r in info.requirement_files]
     if any((root / f).is_file() for f in ("pyproject.toml", "setup.py", "setup.cfg")):
         target = "." + (f"[{','.join(info.extras)}]" if info.extras else "")
         cmds.append(f"pip install -e {shlex.quote(target)}")
@@ -145,12 +164,14 @@ class Sandbox:
         *,
         memory: str = "2g",
         cpus: float = 2.0,
-        image: str = IMAGE,
+        image: str | None = None,
+        python_image: str = DEFAULT_PYTHON_IMAGE,
     ) -> None:
         self.workdir = workdir.resolve()
         self.memory = memory
         self.cpus = cpus
-        self.image = image
+        self.python_image = python_image
+        self.image = image or image_for_python(python_image)
         self.name: str | None = None
 
     def __enter__(self) -> "Sandbox":
@@ -163,7 +184,10 @@ class Sandbox:
     def start(self) -> None:
         if "," in str(self.workdir):
             raise SandboxError("workdir path must not contain commas")
-        ensure_image()
+        if self.image == IMAGE and self.python_image == DEFAULT_PYTHON_IMAGE:
+            ensure_image()
+        else:
+            ensure_image(image=self.image, python_image=self.python_image)
         self.name = f"repodoctor-{uuid.uuid4().hex[:8]}"
         _docker(
             "run", "-d", "--init", "--name", self.name,
@@ -227,6 +251,17 @@ class Sandbox:
         self, info: ProjectInfo, *, timeout: int = INSTALL_TIMEOUT_S, attempts: int = 2
     ) -> ExecResult:
         env = "".join(f"export {k}={shlex.quote(v)}; " for k, v in info.install_env.items())
+        if info.build_constraints:
+            constraints_file = "/tmp/repodoctor-build-constraints.txt"
+            env += f"rm -f {constraints_file}; "
+            env += "".join(
+                f"printf '%s\\n' {shlex.quote(c)} >> {constraints_file}; "
+                for c in info.build_constraints
+            )
+            # PIP_BUILD_CONSTRAINT is supported by current pip; PIP_CONSTRAINT keeps
+            # the same pin effective with older pip versions used in some repos.
+            env += f"export PIP_BUILD_CONSTRAINT={constraints_file}; "
+            env += f"export PIP_CONSTRAINT={constraints_file}; "
         cmd = PIP_ENV + env + " && ".join(build_install_commands(self.workdir, info))
         result = self.run(cmd, timeout)
         for _ in range(attempts - 1):   # a stalled download is usually transient: retry

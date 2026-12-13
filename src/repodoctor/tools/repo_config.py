@@ -42,12 +42,31 @@ def _drop(cmd: list[str], drop: list[str]) -> list[str]:
     return out
 
 
-def apply_overrides(info: ProjectInfo, repo: str, path: Path = DEFAULT_PATH) -> ProjectInfo:
+def apply_overrides(
+    info: ProjectInfo,
+    repo: str,
+    path: Path = DEFAULT_PATH,
+    *,
+    version: str | None = None,
+) -> ProjectInfo:
     """The project's test command with this repository's overrides applied."""
     if not info.supported:
         return info
     entry = _entry(repo, path)
+    if version is not None:
+        entry = {**entry, **entry.get("version_overrides", {}).get(str(version), {})}
     cmd = _drop(list(info.test_command), [str(a) for a in entry.get("drop_args", [])])
     cmd += [f"--ignore={p}" for p in entry.get("ignore", [])]
     cmd += [str(a) for a in entry.get("extra_args", [])]
-    return replace(info, test_command=cmd)
+    return replace(
+        info,
+        test_command=cmd,
+        requirement_files=list(entry.get("requirement_files", info.requirement_files)),
+        install_env={
+            **info.install_env,
+            **{str(k): str(v) for k, v in entry.get("install_env", {}).items()},
+        },
+        build_constraints=list(entry.get("build_constraints", info.build_constraints)),
+        python_image=str(entry.get("python_image", info.python_image)),
+        install_packages=list(entry.get("install_packages", info.install_packages)),
+    )

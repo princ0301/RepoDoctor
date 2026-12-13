@@ -349,12 +349,73 @@ uv run repodoctor fix --repo-dir PATH --issue-file ISSUE.md [--test TEST_ID]
 | `eval-discover`, `eval-build` | Find and validate evaluation cases |
 | `eval-run`, `eval-report`, `eval-failures`, `eval-compare` | Run the agent on cases, inspect and compare results |
 | `eval-inspect`, `eval-gold`, `eval-recheck` | Review cases for fairness (issue and PR text, the maintainers' tests, pairing checks) |
+| `swebench-run` | Generate SWE-bench prediction patches; score them with the official harness |
 
 Every run is traced to LangSmith when enabled, under names like `fix:owner/repo#123`.
 
 ---
 
 ## Evaluation method
+
+### Run SWE-bench
+
+RepoDoctor can generate predictions from a SWE-bench JSONL dataset. Start with one or two
+SWE-bench Lite instances; this agent's repo detector currently supports Python projects
+that use pytest, and model calls plus sandbox installs make each case relatively expensive.
+The dataset includes the gold patch and test patch, but `swebench-run` passes only the issue
+statement to the agent. Keep the dataset file private to the evaluator and do not inspect
+those gold fields while developing a held-out run. Runtime overrides are version-specific
+in `evals/repo_overrides.json`; the Astropy 4.3 Lite task uses a Python 3.9 sandbox and its
+benchmark-pinned build and test dependencies. Other repo/version combinations still use
+RepoDoctor's default Python 3.12 sandbox unless configured.
+
+Export the dataset in a separate environment (this keeps Hugging Face dependencies out of
+RepoDoctor's environment):
+
+```powershell
+python -m venv .swebench-venv
+.\.swebench-venv\Scripts\python -m pip install datasets swebench
+.\.swebench-venv\Scripts\python -c "from datasets import load_dataset; import json; ds=load_dataset('SWE-bench/SWE-bench_Lite', split='test'); f=open('swebench-lite-v5.jsonl','w',encoding='utf-8'); [f.write(json.dumps(row)+'\\n') for row in ds]; f.close()"
+```
+
+Add the repositories you intend to run to `ALLOWED_REPOS` in `.env`, then generate one
+prediction to check setup and cost:
+
+```powershell
+uv run repodoctor swebench-run --dataset swebench-lite-v5.jsonl --limit 1 --output .repodoctor/swebench/predictions.jsonl
+```
+
+The benchmark command allows 1,800 seconds per instance by default; change it with
+`--run-timeout SECONDS`. SWE-bench mode skips RepoDoctor's full baseline and regression
+suites, but still requires the generated reproduction test to fail before the fix and pass
+after it. It exports the latest source candidate even if internal verification reaches the
+time limit. The official harness remains the grader. `--resume` reuses patches already in
+the output file.
+
+The checked-in six-instance roster is a small cross-repository pilot, not a representative
+Lite score. It includes the Astropy pilot result and five additional cases:
+
+```powershell
+uv run repodoctor swebench-run --dataset swebench-lite.jsonl --only-file evals/swebench-pilot-ids.txt --resume --output .repodoctor/swebench/predictions.jsonl
+```
+
+Score the prediction with the official SWE-bench Docker harness (use a fresh `--run_id` for
+each new set of predictions, because the harness caches by run ID and instance):
+
+```powershell
+.\.swebench-venv\Scripts\python -m swebench.harness.run_evaluation `
+  --dataset_name SWE-bench/SWE-bench_Lite `
+  --predictions_path .repodoctor/swebench/predictions.jsonl `
+  --max_workers 1 `
+  --run_id repodoctor-pilot-1
+```
+
+After the pilot works, choose a fixed list of instance IDs and run those with `--only` to
+make an initial comparison. The agent still requires a valid internally reproduced test
+before attempting a fix; instances where it cannot reproduce the bug have an empty patch.
+Scores come from the official harness, not RepoDoctor's internal test result. See the
+[SWE-bench evaluation guide](https://www.swebench.com/SWE-bench/guides/evaluation/)
+for dataset variants, prediction format, harness output and cache behavior.
 
 A demo that works once proves little: the same issue can take three attempts one time and one the next. The harness follows [SWE-bench](https://www.swebench.com/) and uses real issues whose fixes are known.
 

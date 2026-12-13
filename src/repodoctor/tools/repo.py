@@ -108,6 +108,9 @@ class ProjectInfo:
     requirement_files: list[str] = field(default_factory=list)
     requires_python: str | None = None
     install_env: dict[str, str] = field(default_factory=dict)
+    build_constraints: list[str] = field(default_factory=list)
+    python_image: str = "python:3.12-slim"
+    install_packages: list[str] = field(default_factory=list)
 
 def _detect_project(root: Path) -> ProjectInfo:
     pyproject: dict = {}

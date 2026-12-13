@@ -65,6 +65,26 @@ def test_file_of(root: Path, test_id: str) -> str | None:
 test_file_of.__test__ = False  # prevent pytest from collecting this public helper when imported
 
 
+def related_test_files(root: Path, source_files: list[str], limit: int = 3) -> list[str]:
+    """Find focused test modules whose filenames match explored source modules."""
+    by_name: dict[str, list[str]] = {}
+    for rel in _tracked_files(root):
+        name = Path(rel).name
+        if (name.startswith("test_") and name.endswith(".py")) or name.endswith("_test.py"):
+            by_name.setdefault(name, []).append(rel)
+
+    out: list[str] = []
+    for source in source_files:
+        stem = Path(source).stem
+        for name in (f"test_{stem}.py", f"{stem}_test.py"):
+            for rel in by_name.get(name, []):
+                if rel not in out:
+                    out.append(rel)
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
 def existing_files(root: Path, paths: list[str], limit: int = 5) -> list[str]:
     """Paths that exist inside the repo, normalized and de-duplicated.
 
