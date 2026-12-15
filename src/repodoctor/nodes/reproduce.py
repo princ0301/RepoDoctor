@@ -23,7 +23,7 @@ from repodoctor.schemas import ReproTest
 from repodoctor.state import RepoDoctorState
 from repodoctor.tools.repo import commit_files
 from repodoctor.tools.sandbox import ExecResult
-from repodoctor.tools.search import SearchError, read_raw
+from repodoctor.tools.search import SearchError, grep, read_raw
 from repodoctor.tools.testreport import SuiteReport
 
 REPRO_FILE_NAME = "test_repodoctor_repro.py"
@@ -211,15 +211,53 @@ def _tests_dir(root: Path) -> str:
 
 def _style_example(root: Path, relevant: list[str], tests_dir: str) -> tuple[str, str]:
     """An existing test file to copy conventions from: related by name, else the smallest."""
-    candidates = [f"{tests_dir}/test_{Path(f).stem}.py" for f in relevant]
-    candidates += sorted(
-        (p.relative_to(root).as_posix() for p in (root / tests_dir).glob("test_*.py")),
+    candidates: list[tuple[str, str | None]] = [
+        (f"{tests_dir}/test_{Path(f).stem}.py", Path(f).stem) for f in relevant
+    ]
+    test_files = sorted(
+        (p.relative_to(root).as_posix() for p in (root / tests_dir).rglob("test_*.py")),
         key=lambda rel: (root / rel).stat().st_size,
     )
-    for rel in candidates:
+    content_matches: dict[str, tuple[int, str]] = {}
+    for source in relevant:
+        token = Path(source).stem
+        if len(token) < 5:
+            continue
+        try:
+            hits = grep(
+                root, token, path=tests_dir, fixed=True, ignore_case=True, max_results=100
+            ).hits
+        except SearchError:
+            continue
+        for hit in hits:
+            if hit.path not in content_matches:
+                content_matches[hit.path] = (0, token)
+            count, first_token = content_matches[hit.path]
+            content_matches[hit.path] = (count + 1, first_token)
+    candidates.extend(
+        (rel, token)
+        for rel, (_, token) in sorted(
+            content_matches.items(), key=lambda item: (-item[1][0], item[0])
+        )
+    )
+    candidates.extend((rel, None) for rel in test_files)
+    seen: set[str] = set()
+    for rel, token in candidates:
+        if rel in seen:
+            continue
+        seen.add(rel)
         if (root / rel).is_file() and (root / rel).stat().st_size > 0:
             try:
-                return rel, read_raw(root, rel, max_chars=STYLE_MAX_CHARS)
+                text = read_raw(root, rel, max_chars=1_000_000)
+                if token:
+                    match = text.lower().find(token.lower())
+                    if match > 0:
+                        start = max(0, match - STYLE_MAX_CHARS // 4)
+                        return rel, (
+                            "[... excerpt around related test usage ...]\n"
+                            + text[start:start + STYLE_MAX_CHARS]
+                        )
+                return rel, text[:STYLE_MAX_CHARS]
             except SearchError:
                 continue
     return "", ""
@@ -260,7 +298,8 @@ def _repro_request(
         "or reimplement the faulty expression and test only that expression; invoke the "
         "affected repository function or the public API that reaches it. Do not add "
         "compatibility shims or change unrelated APIs just to make the test execute. Follow "
-        "the existing repository tests when they cover the same behavior."
+        "any concrete reproduction or test-construction guidance stated in the issue, and "
+        "follow the existing repository tests when they cover the same behavior."
     )
     if repo_guidance:
         parts.append("## Repository-specific test guidance\n" + repo_guidance)
