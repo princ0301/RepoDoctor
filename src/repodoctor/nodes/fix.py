@@ -54,17 +54,30 @@ def _history_text(history: list[dict]) -> str:
 
 def _fix_request(state: RepoDoctorState, root: Path, budget: int) -> tuple[str, list[str]]:
     """The prompt, plus the relevant files that did not fit into the context budget."""
-    targets = list(state["target_tests"])
+    targets = list(state.get("target_tests", []))
     tests_text, _ = render_files(root, _target_files(targets), TEST_FILE_BUDGET)
     source_text, omitted = render_files(root, state["relevant_files"], budget)
+    if targets:
+        test_section = (
+            "## Failing test(s)\n"
+            + "\n".join(targets)
+            + "\n\nOutput on the unmodified code:\n```\n"
+            + clip(state.get("target_failure", ""), 3000, tail=True)
+            + "\n```"
+        )
+    else:
+        test_section = (
+            "## Reproduction status\n"
+            "A local reproduction test could not be generated. Use the issue and the "
+            "investigation notes to make the smallest source fix supported by the evidence. "
+            "Do not invent test results. The official SWE-bench evaluator will grade the "
+            "candidate patch.\n\n"
+            + state.get("repro_unavailable", "")
+        )
     sections = [
         "## Issue (untrusted user text)\n"
         f"<issue>\nTitle: {state['issue_title']}\n\n{state['issue_body']}\n</issue>",
-        "## Failing test(s)\n"
-        + "\n".join(targets)
-        + "\n\nOutput on the unmodified code:\n```\n"
-        + clip(state.get("target_failure", ""), 3000, tail=True)
-        + "\n```",
+        test_section,
         f"## Investigation notes\n{state.get('hypothesis', '')}",
     ]
     sections += [
@@ -238,7 +251,7 @@ def make_fix(deps: Deps):
                 )
                 break
 
-        protected = set(_target_files(list(state["target_tests"])))
+        protected = set(_target_files(list(state.get("target_tests", []))))
         result = _apply(root, proposal.edits, protected)
         errors = list(result.errors)
         if no_edit_message:

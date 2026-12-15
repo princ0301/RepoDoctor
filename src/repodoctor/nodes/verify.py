@@ -21,6 +21,13 @@ def make_verify(deps: Deps):
                 False, "Your edits could not be applied:\n" + "\n".join(state["patch_errors"])
             )
 
+        if state.get("external_grader") and not state.get("target_tests"):
+            return finish(
+                False,
+                "No local reproduction test was available. The candidate patch is "
+                "unverified locally and must be graded by SWE-bench.",
+            )
+
         # 1. Cheap check first: the target tests.
         res, _ = deps.sandbox.run_suite(
             deps.info, args=list(state["target_tests"]), timeout=s.sandbox_timeout_s

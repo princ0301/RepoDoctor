@@ -37,6 +37,8 @@ def _after_verify(max_attempts: int):
     def route(state: RepoDoctorState) -> str:
         if state.get("success") or state.get("error"):
             return END
+        if state.get("external_grader") and not state.get("target_tests"):
+            return END
         return END if state.get("attempts", 0) >= max_attempts else "fix"
 
     return route

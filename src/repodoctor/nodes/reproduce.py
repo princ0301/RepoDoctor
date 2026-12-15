@@ -426,9 +426,12 @@ def make_reproduce(deps: Deps):
             )
 
         (root / rel).unlink(missing_ok=True)
-        return {
-            "error": f"Could not write a test that reproduces the issue after "
+        error = (
+            f"Could not write a test that reproduces the issue after "
             f"{s.repro_max_attempts} attempts. Last problem: {last_problem}"
-        }
+        )
+        if state.get("external_grader"):
+            return {"repro_unavailable": error, "target_tests": []}
+        return {"error": error}
 
     return reproduce

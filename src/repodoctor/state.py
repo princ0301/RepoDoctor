@@ -16,6 +16,7 @@ class RepoDoctorState(TypedDict, total=False):
     base_sha: str                # commit before the agent changed anything
     repro_file: str              # generated test file (when the agent wrote the test)
     repro_attempts: int
+    repro_unavailable: str       # reproduction failed; external grader may still judge a patch
     focused_baseline: dict       # baseline reports for related test files
     full_diff: str               # base..working tree: generated test + fix
 
