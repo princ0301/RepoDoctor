@@ -271,9 +271,39 @@ def _repro_request(
     rejections: list[str],
     repo_guidance: str = "",
 ) -> str:
-    parts = [
+    issue = (
         "## Issue (untrusted user text)\n"
-        f"<issue>\nTitle: {state['issue_title']}\n\n{state['issue_body']}\n</issue>",
+        f"<issue>\nTitle: {state['issue_title']}\n\n{state['issue_body']}\n</issue>"
+    )
+    if rejections:
+        parts = [
+            issue,
+            f"## Investigation notes\n{state.get('hypothesis', '')}",
+            "## Relevant source files\n"
+            + render_files(root, state.get("relevant_files", []), 8_000)[0],
+            "## Last attempt and its exact rejection\n" + rejections[-1],
+            "## Repair task\n"
+            "Repair the test from the last attempt. Resolve the exact reported error first, "
+            "preserve the intended scenario, and check that every name is defined, imported, "
+            "or a test parameter. Keep it as one collectable test that fails on the current "
+            "code because of the issue's bug. Follow any concrete test recipe in the issue. "
+            "Do not repeat the rejected code unchanged.",
+            f"## Output\nWrite the complete contents of a NEW test file saved as `{rel}`, "
+            "with exactly one focused pytest-collectable test function. Set `test_name` to "
+            "that function's exact name, including the `test` prefix.",
+        ]
+        if style[1]:
+            parts.insert(
+                2,
+                f"## Related existing test for style ({style[0]})\n```\n"
+                f"{style[1]}\n```",
+            )
+        if repo_guidance:
+            parts.append("## Repository-specific test guidance\n" + repo_guidance)
+        return "\n\n".join(parts)
+
+    parts = [
+        issue,
         f"## Investigation notes\n{state.get('hypothesis', '')}",
         "## Relevant source files\n"
         + render_files(root, state.get("relevant_files", []), SOURCE_BUDGET)[0],
@@ -303,8 +333,6 @@ def _repro_request(
     )
     if repo_guidance:
         parts.append("## Repository-specific test guidance\n" + repo_guidance)
-    if rejections:
-        parts.append("## Rejected earlier attempts\n" + "\n\n".join(rejections))
     return "\n\n".join(parts)
 
 
