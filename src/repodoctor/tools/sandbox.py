@@ -174,6 +174,7 @@ class Sandbox:
         self.python_image = python_image
         self.image = image or image_for_python(python_image)
         self.name: str | None = None
+        self.deadline_monotonic: float | None = None
 
     def __enter__(self) -> "Sandbox":
         self.start()
@@ -213,9 +214,22 @@ class Sandbox:
             )
 
     def run(self, cmd: str, timeout: int) -> ExecResult:
+        started = time.monotonic()
+        if self.deadline_monotonic is not None:
+            remaining = self.deadline_monotonic - started
+            if remaining <= 0:
+                return ExecResult(
+                    124, "[per-instance time budget exhausted]", True, 0.0
+                )
+            timeout = min(timeout, max(1, int(remaining + 0.999)))
         self._require_running()
-        start = time.monotonic()
         try:
+            host_timeout = timeout + 30
+            if self.deadline_monotonic is not None:
+                host_timeout = min(
+                    host_timeout,
+                    max(1, int(self.deadline_monotonic - time.monotonic() + 5)),
+                )
             p = subprocess.run(
                 ["docker", "exec", self.name, "timeout", "-k", "5", str(timeout),
                  "bash", "-c", cmd],
@@ -224,14 +238,14 @@ class Sandbox:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=timeout + 30,   # host-side backstop
+                timeout=host_timeout,   # host-side backstop
             )
         except FileNotFoundError as e:
             raise SandboxError("docker was not found on PATH") from e
         except subprocess.TimeoutExpired:
             _docker("kill", self.name, check=False)
             return ExecResult(-1, "[host-side timeout: container killed]", True,
-                              time.monotonic() - start)
+                              time.monotonic() - started)
         if p.returncode != 0 and p.stdout.startswith("Error response from daemon"):
             raise SandboxError(p.stdout.strip())  # docker itself failed, not the command
         # 124 = `timeout` fired; 137 = it had to SIGKILL (could also be an OOM kill)
@@ -239,7 +253,7 @@ class Sandbox:
             exit_code=p.returncode,
             output=truncate_output(p.stdout),
             timed_out=p.returncode in (124, 137),
-            duration_s=time.monotonic() - start,
+            duration_s=time.monotonic() - started,
         )
 
     def read_text(self, path: str) -> str | None:

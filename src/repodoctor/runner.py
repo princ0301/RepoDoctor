@@ -71,6 +71,7 @@ def parse_issue_file(text: str) -> tuple[str, str]:
 def run_graph(
     graph, initial: dict, config: dict, *,
     timeout_s: int = 0,
+    deadline_monotonic: float | None = None,
     progress: Callable[[str], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict:
@@ -79,6 +80,11 @@ def run_graph(
     The limit is checked between steps; a single model call in flight cannot be interrupted.
     """
     started = clock()
+    if timeout_s:
+        deadline_monotonic = deadline_monotonic or time.monotonic() + timeout_s
+        config.setdefault("configurable", {})[
+            "repodoctor_deadline_monotonic"
+        ] = deadline_monotonic
     final = dict(initial)
     last = "start"
     for step in graph.stream(initial, config=config, stream_mode="updates"):
@@ -167,9 +173,16 @@ def execute(
         if targets:
             initial["target_tests"] = list(targets)
 
+        deadline = (
+            time.monotonic() + settings.run_timeout_s
+            if settings.run_timeout_s
+            else None
+        )
+        sb.deadline_monotonic = deadline
         final = run_graph(
             build_graph(deps), initial, config,
-            timeout_s=settings.run_timeout_s, progress=progress,
+            timeout_s=settings.run_timeout_s, deadline_monotonic=deadline,
+            progress=progress,
         )
         final["llm_calls"] = counter.calls
         final["llm_timeline"] = counter.timeline

@@ -48,7 +48,7 @@
     "version_overrides": {
       "3.0": {
         "python_image": "python:3.8-slim",
-        "reproduce_guidance": "This Django repository uses its own test runner in tests/runtests.py and does not configure pytest-django for standalone tests. Do not use pytest-django markers such as django_db unless the project actually installs that plugin. Follow the closest existing Django test. For a standalone test that needs settings, configure minimal Django settings and call django.setup() before importing app models; use SimpleTestCase when database access is unnecessary."
+        "reproduce_guidance": "This Django repository uses its own test runner in tests/runtests.py and does not configure pytest-django for standalone tests. Do not use pytest-django markers such as django_db unless the project actually installs that plugin. Follow the closest existing Django test. For a standalone test that needs settings, import settings from django.conf, configure minimal settings if they are not configured, then call django.setup() before importing app models. Import apps with 'from django.apps import apps'; do not access django.apps.apps through the top-level django module unless django.apps was explicitly imported. Use SimpleTestCase when database access is unnecessary."
       }
     },
     "reason": "Django 3.0 imports distutils.version, which is absent from Python 3.12"

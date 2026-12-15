@@ -87,12 +87,26 @@ def with_deadline(chain: Runnable, seconds: float) -> Runnable:
         return chain
 
     def call(value, config: RunnableConfig):
+        wait_seconds = seconds
+        deadline = (config or {}).get("configurable", {}).get(
+            "repodoctor_deadline_monotonic"
+        )
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("the per-instance run time budget is exhausted")
+            wait_seconds = min(wait_seconds, remaining)
+
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         future = pool.submit(chain.invoke, value, config)
         try:
-            return future.result(timeout=seconds)
+            return future.result(timeout=wait_seconds)
         except concurrent.futures.TimeoutError as e:
-            raise TimeoutError(f"model call exceeded {seconds}s") from e
+            if wait_seconds < seconds:
+                reason = "the per-instance run time budget was exhausted"
+            else:
+                reason = f"model call exceeded {seconds}s"
+            raise TimeoutError(reason) from e
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
