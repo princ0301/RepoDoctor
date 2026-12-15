@@ -94,7 +94,10 @@ def _run_instance(
         pathspec = ["."]
         if repro:
             pathspec.append(f":(exclude){repro}")
-        patch = run_git("diff", "--no-color", row["base_commit"], "--", *pathspec, cwd=workdir)
+        patch = run_git(
+            "diff", "--no-color", "--ignore-submodules=all", row["base_commit"],
+            "--", *pathspec, cwd=workdir,
+        )
         if not patch.strip():
             # A retry resets the tree before calling the model. If that call times
             # out, use the previous attempt's diff retained in graph state.

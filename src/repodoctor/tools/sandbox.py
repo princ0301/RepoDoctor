@@ -151,7 +151,8 @@ def build_install_commands(root: Path, info: ProjectInfo) -> list[str]:
     cmds += [f"pip install -r {shlex.quote(r)}" for r in info.requirement_files]
     if any((root / f).is_file() for f in ("pyproject.toml", "setup.py", "setup.cfg")):
         target = "." + (f"[{','.join(info.extras)}]" if info.extras else "")
-        cmds.append(f"pip install -e {shlex.quote(target)}")
+        isolation = " --no-build-isolation" if info.no_build_isolation else ""
+        cmds.append(f"pip install{isolation} -e {shlex.quote(target)}")
     cmds += [f"pip install --group {shlex.quote(g)}" for g in info.dependency_groups]
     cmds.append("pip install pytest")  # no-op if already installed
     return cmds

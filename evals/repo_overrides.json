@@ -16,6 +16,12 @@
         "build_constraints": ["setuptools==68.0.0", "numpy<2"],
         "install_packages": ["numpy<2", "pytest-remotedata==0.4.3"]
       },
+      "1.3": {
+        "python_image": "python:3.8-slim",
+        "no_build_isolation": true,
+        "build_constraints": ["setuptools==68.0.0", "numpy<1.24", "Cython<3"],
+        "install_packages": ["numpy<1.24", "setuptools==68.0.0", "Cython<3", "wheel"]
+      },
       "4.3": {
         "python_image": "python:3.9.20-slim",
         "build_constraints": ["setuptools==68.0.0", "numpy==1.25.2", "Cython<3"],
@@ -37,6 +43,15 @@
   "pallets/werkzeug": {
     "ignore": ["tests/test_serving.py"],
     "reason": "starts servers and a reloader; test_reloader_sys_path[watchdog] hangs in the sandbox"
+  },
+  "django/django": {
+    "version_overrides": {
+      "3.0": {
+        "python_image": "python:3.8-slim",
+        "reproduce_guidance": "This Django repository uses its own test runner in tests/runtests.py and does not configure pytest-django for standalone tests. Do not use pytest-django markers such as django_db unless the project actually installs that plugin. Follow the closest existing Django test. For a standalone test that needs settings, configure minimal Django settings and call django.setup() before importing app models; use SimpleTestCase when database access is unnecessary."
+      }
+    },
+    "reason": "Django 3.0 imports distutils.version, which is absent from Python 3.12"
   },
   "pallets/flask": {
     "requirement_files": ["requirements/tests.txt"],

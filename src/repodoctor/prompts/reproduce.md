@@ -15,10 +15,14 @@ Rules:
   stream, or stdout, pass an explicit in-memory stream such as `io.StringIO()` and inspect its
   contents; do not assume a write method returns the serialized text or omit a required output
   argument. Avoid network-dependent APIs when the issue concerns local formatting or output.
+- A regression test must exercise the affected repository function or a public API that calls
+  it. Do not reimplement the faulty expression in the test and assert only that Python or a
+  dependency behaves as expected; such a test does not verify the repository fix.
 - For Flask `routes`, test subdomain and host-matching routes separately, including their
   `Subdomain` and `Host` labels and the unchanged output for ordinary routes.
-- Write ONE focused test function (name starting with test_) in a NEW test file. Import
-  the project's code the same way the existing tests do.
+- Write ONE focused pytest-collectable test function in a NEW test file. The structured
+  `test_name` must exactly match that function's name, including its `test` prefix. Avoid
+  extra test functions and import the project's code the same way existing tests do.
 - Use only the standard library, pytest, and what the repository already uses. No network,
   no sleeping, no randomness, no dependence on the current date or time.
 - Keep it small and deterministic. Do not modify any source code.

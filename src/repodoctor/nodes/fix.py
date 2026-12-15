@@ -43,10 +43,11 @@ def _history_text(history: list[dict]) -> str:
             f"  new: {clip(e['new'], EDIT_PREVIEW)!r}"
             for e in h["edits"]
         )
+        feedback = h.get("feedback") or "\n".join(h.get("patch_errors", []))
         parts.append(
             f"### Attempt {h['attempt']} (FAILED)\nReasoning: {h['reasoning']}\n"
             f"Edits:\n{edits or '(none)'}\n"
-            f"Feedback:\n{clip(h.get('feedback', ''), FEEDBACK_PREVIEW, tail=True)}"
+            f"Feedback:\n{clip(feedback, FEEDBACK_PREVIEW, tail=True)}"
         )
     return "\n\n".join(parts)
 
@@ -180,8 +181,14 @@ def make_fix(deps: Deps):
         proposal = None
         round_no = 0
         for round_no in range(rounds + 1):
+            timed_out_before = any(
+                "timed out" in " ".join(h.get("patch_errors", [])).lower()
+                for h in state.get("history", [])
+            )
+            budget = max(10_000, s.fix_context_chars // 2) if timed_out_before else s.fix_context_chars
+            budget = min(s.fix_context_chars, budget)
             request, omitted = _fix_request(
-                {**state, "relevant_files": relevant}, root, deps.settings.fix_context_chars
+                {**state, "relevant_files": relevant}, root, budget
             )
             if rounds and round_no == rounds:
                 request += _LAST_ROUND_NOTE

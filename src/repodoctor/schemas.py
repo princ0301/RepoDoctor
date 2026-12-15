@@ -1,3 +1,4 @@
+import json
 import re
 
 from pydantic import BaseModel, Field, field_validator
@@ -33,11 +34,21 @@ class FixProposal(BaseModel):
     @field_validator("edits", "need_more_files", mode="before")
     @classmethod
     def _lenient_lists(cls, v, info):
-        """Accept null for either list, and 'a.py, b.py' for need_more_files."""
+        """Accept JSON-encoded lists from providers that stringify tool arguments."""
         if v is None:
             return []
-        if info.field_name == "need_more_files" and isinstance(v, str):
-            return [p.strip() for p in re.split(r"[,\n]", v) if p.strip()]
+        if isinstance(v, str):
+            candidate = v.strip()
+            if candidate.startswith("```") and candidate.endswith("```"):
+                candidate = candidate.strip("`").removeprefix("json").strip()
+            try:
+                decoded = json.loads(candidate)
+            except json.JSONDecodeError:
+                decoded = None
+            if isinstance(decoded, list):
+                return decoded
+            if info.field_name == "need_more_files":
+                return [p.strip() for p in re.split(r"[,\n]", v) if p.strip()]
         return v
 
 class ReproTest(BaseModel):

@@ -112,6 +112,8 @@ class ProjectInfo:
     python_image: str = "python:3.12-slim"
     install_packages: list[str] = field(default_factory=list)
     install_timeout_s: int = 420
+    no_build_isolation: bool = False
+    reproduce_guidance: str = ""
 
 def _detect_project(root: Path) -> ProjectInfo:
     pyproject: dict = {}

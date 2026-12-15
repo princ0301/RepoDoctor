@@ -16,4 +16,10 @@ pytest-tmp/
 test-tmp/
 test-tmp-fixer/
 .pytest-tmp*/
+
+# Local SWE-bench downloads and generated evaluation artifacts
+/RepoDoctor.*.json
+/benchmark-reports/
+/logs/
+/swebench-lite.jsonl
 .pytest-tmp*/

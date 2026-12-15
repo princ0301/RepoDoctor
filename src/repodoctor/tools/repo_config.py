@@ -71,4 +71,6 @@ def apply_overrides(
         python_image=str(entry.get("python_image", info.python_image)),
         install_packages=list(entry.get("install_packages", info.install_packages)),
         install_timeout_s=int(entry.get("install_timeout_s", info.install_timeout_s)),
+        no_build_isolation=bool(entry.get("no_build_isolation", info.no_build_isolation)),
+        reproduce_guidance=str(entry.get("reproduce_guidance", info.reproduce_guidance)),
     )

@@ -32,16 +32,21 @@ WRONG_REASON = ("ImportError", "ModuleNotFoundError", "NameError", "SyntaxError"
 
 def static_problem(test: ReproTest) -> str | None:
     """Cheap checks before spending a sandbox run."""
-    if not test.test_name.startswith("test"):
-        return "test_name must start with 'test'."
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SyntaxWarning)
             tree = ast.parse(test.code)
     except SyntaxError as e:
         return f"The test file has a syntax error: {e}"
-    if not _pytest_test_paths(tree, test.test_name):
-        return f"The file does not define a pytest-collectable test named {test.test_name}."
+    paths = _pytest_test_paths(tree)
+    names = ["::".join(path) for path in paths]
+    if not test.test_name.startswith("test") or not _pytest_test_paths(tree, test.test_name):
+        available = ", ".join(names) if names else "none"
+        return (
+            f"test_name must exactly match a pytest-collectable test function and start "
+            f"with 'test'. Your test_name is {test.test_name!r}; collectable tests found: "
+            f"{available}. Define one focused test function and return its exact name."
+        )
     return None
 
 
@@ -165,7 +170,12 @@ def _style_example(root: Path, relevant: list[str], tests_dir: str) -> tuple[str
 
 
 def _repro_request(
-    state: RepoDoctorState, root: Path, rel: str, style: tuple[str, str], rejections: list[str]
+    state: RepoDoctorState,
+    root: Path,
+    rel: str,
+    style: tuple[str, str],
+    rejections: list[str],
+    repo_guidance: str = "",
 ) -> str:
     parts = [
         "## Issue (untrusted user text)\n"
@@ -180,7 +190,9 @@ def _repro_request(
         )
     parts.append(
         f"## Output\nWrite the complete contents of a NEW test file saved as `{rel}`, "
-        "with one focused test function."
+        "with exactly one focused, pytest-collectable test function. Set `test_name` to "
+        "that function's exact name, including the `test` prefix. Do not include helper "
+        "functions whose names start with `test`."
     )
     parts.append(
         "## Test design constraints\n"
@@ -188,10 +200,14 @@ def _repro_request(
         "regression test that calls the relevant project function twice and compares its "
         "observable results. Do not invoke pytest's own parser, Config, Session, collection, "
         "or command-line runner internals to simulate the bug unless those internals are the "
-        "reported feature. Do not add compatibility shims or change unrelated APIs just to "
-        "make the test execute. Follow the existing repository tests when they cover the "
-        "same behavior."
+        "reported feature. Do not test a generic Python or dependency behavior in isolation, "
+        "or reimplement the faulty expression and test only that expression; invoke the "
+        "affected repository function or the public API that reaches it. Do not add "
+        "compatibility shims or change unrelated APIs just to make the test execute. Follow "
+        "the existing repository tests when they cover the same behavior."
     )
+    if repo_guidance:
+        parts.append("## Repository-specific test guidance\n" + repo_guidance)
     if rejections:
         parts.append("## Rejected earlier attempts\n" + "\n\n".join(rejections))
     return "\n\n".join(parts)
@@ -226,7 +242,9 @@ def make_reproduce(deps: Deps):
         last_problem = ""
 
         for attempt in range(1, s.repro_max_attempts + 1):
-            request = _repro_request(state, root, rel, style, rejections)
+            request = _repro_request(
+                state, root, rel, style, rejections, deps.info.reproduce_guidance
+            )
             try:
                 test = deps.repro_writer.invoke(
                     [SystemMessage(system), HumanMessage(request)], config
