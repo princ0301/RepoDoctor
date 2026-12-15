@@ -185,8 +185,13 @@ def make_fix(deps: Deps):
                 "timed out" in " ".join(h.get("patch_errors", [])).lower()
                 for h in state.get("history", [])
             )
-            budget = max(10_000, s.fix_context_chars // 2) if timed_out_before else s.fix_context_chars
-            budget = min(s.fix_context_chars, budget)
+            context_budget = deps.settings.fix_context_chars
+            budget = (
+                max(10_000, context_budget // 2)
+                if timed_out_before
+                else context_budget
+            )
+            budget = min(context_budget, budget)
             request, omitted = _fix_request(
                 {**state, "relevant_files": relevant}, root, budget
             )
