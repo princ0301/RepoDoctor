@@ -142,7 +142,7 @@ def check_repro(res: ExecResult, report: SuiteReport | None) -> str | None:
 
 
 def _tests_dir(root: Path) -> str:
-    for name in ("tests", "test"):
+    for name in ("tests", "test", "testing"):
         if (root / name).is_dir():
             return name
     return "tests"
@@ -181,6 +181,16 @@ def _repro_request(
     parts.append(
         f"## Output\nWrite the complete contents of a NEW test file saved as `{rel}`, "
         "with one focused test function."
+    )
+    parts.append(
+        "## Test design constraints\n"
+        "Exercise the repository code implicated by the issue directly. Prefer the smallest "
+        "regression test that calls the relevant project function twice and compares its "
+        "observable results. Do not invoke pytest's own parser, Config, Session, collection, "
+        "or command-line runner internals to simulate the bug unless those internals are the "
+        "reported feature. Do not add compatibility shims or change unrelated APIs just to "
+        "make the test execute. Follow the existing repository tests when they cover the "
+        "same behavior."
     )
     if rejections:
         parts.append("## Rejected earlier attempts\n" + "\n\n".join(rejections))

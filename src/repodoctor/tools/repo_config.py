@@ -61,6 +61,7 @@ def apply_overrides(
     return replace(
         info,
         test_command=cmd,
+        extras=list(entry.get("extras", info.extras)),
         requirement_files=list(entry.get("requirement_files", info.requirement_files)),
         install_env={
             **info.install_env,
@@ -69,4 +70,5 @@ def apply_overrides(
         build_constraints=list(entry.get("build_constraints", info.build_constraints)),
         python_image=str(entry.get("python_image", info.python_image)),
         install_packages=list(entry.get("install_packages", info.install_packages)),
+        install_timeout_s=int(entry.get("install_timeout_s", info.install_timeout_s)),
     )

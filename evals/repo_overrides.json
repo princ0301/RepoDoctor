@@ -1,6 +1,21 @@
 {
   "astropy/astropy": {
+    "install_timeout_s": 1200,
     "version_overrides": {
+      "5.1": {
+        "python_image": "python:3.11-slim",
+        "extras": ["test"],
+        "install_env": {"CFLAGS": "-Wno-error=incompatible-pointer-types"},
+        "build_constraints": ["setuptools==68.0.0", "numpy<2"],
+        "install_packages": ["numpy<2", "pytest-remotedata==0.4.3"]
+      },
+      "5.2": {
+        "python_image": "python:3.11-slim",
+        "extras": ["test"],
+        "install_env": {"CFLAGS": "-Wno-error=incompatible-pointer-types"},
+        "build_constraints": ["setuptools==68.0.0", "numpy<2"],
+        "install_packages": ["numpy<2", "pytest-remotedata==0.4.3"]
+      },
       "4.3": {
         "python_image": "python:3.9.20-slim",
         "build_constraints": ["setuptools==68.0.0", "numpy==1.25.2", "Cython<3"],

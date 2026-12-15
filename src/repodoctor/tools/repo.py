@@ -111,6 +111,7 @@ class ProjectInfo:
     build_constraints: list[str] = field(default_factory=list)
     python_image: str = "python:3.12-slim"
     install_packages: list[str] = field(default_factory=list)
+    install_timeout_s: int = 420
 
 def _detect_project(root: Path) -> ProjectInfo:
     pyproject: dict = {}

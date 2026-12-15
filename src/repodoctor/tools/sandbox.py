@@ -248,8 +248,9 @@ class Sandbox:
         return p.stdout if p.returncode == 0 else None
 
     def install(
-        self, info: ProjectInfo, *, timeout: int = INSTALL_TIMEOUT_S, attempts: int = 2
+        self, info: ProjectInfo, *, timeout: int | None = None, attempts: int = 2
     ) -> ExecResult:
+        timeout = info.install_timeout_s if timeout is None else timeout
         env = "".join(f"export {k}={shlex.quote(v)}; " for k, v in info.install_env.items())
         if info.build_constraints:
             constraints_file = "/tmp/repodoctor-build-constraints.txt"

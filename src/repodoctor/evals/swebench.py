@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Callable
 
 from repodoctor.config import Settings
+from repodoctor.nodes.util import clip
 from repodoctor.runner import FixRequest, run_fix
 from repodoctor.tools.issue_ref import IssueRef, check_allowed
 from repodoctor.tools.repo import (
@@ -82,7 +83,7 @@ def _run_instance(
             progress=log,
         )
         if final.get("error"):
-            log(f"  Run ended before verification: {final['error'][:2500]}")
+            log(f"  Run ended before verification: {clip(final['error'], 10000, tail=True)}")
         elif not final.get("success"):
             log(f"  RepoDoctor did not verify a fix: {final.get('feedback', '')[:1500]}")
 
