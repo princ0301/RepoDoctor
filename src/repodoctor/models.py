@@ -1,6 +1,7 @@
 """Model factory: 'provider:model' specs -> LangChain chat models with fallbacks."""
 
 import concurrent.futures
+import time
 from collections.abc import Sequence
 
 from langchain_core.language_models.chat_models import BaseChatModel
