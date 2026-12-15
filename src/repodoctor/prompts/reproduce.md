@@ -23,6 +23,9 @@ Rules:
 - Write ONE focused pytest-collectable test function in a NEW test file. The structured
   `test_name` must exactly match that function's name, including its `test` prefix. Avoid
   extra test functions and import the project's code the same way existing tests do.
+- Do not use placeholders such as `placeholder`, `TODO`, or invented names for inputs,
+  objects, or fixtures. Every referenced variable must be a test parameter, imported name,
+  builtin, or explicitly defined value.
 - Use only the standard library, pytest, and what the repository already uses. No network,
   no sleeping, no randomness, no dependence on the current date or time.
 - Keep it small and deterministic. Do not modify any source code.

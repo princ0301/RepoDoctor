@@ -1,6 +1,8 @@
 """Write and validate a failing test for the issue (unless the user supplied one)."""
 
 import ast
+import builtins
+import symtable
 import textwrap
 import warnings
 from dataclasses import asdict
@@ -48,7 +50,41 @@ def static_problem(test: ReproTest) -> str | None:
             f"with 'test'. Your test_name is {test.test_name!r}; collectable tests found: "
             f"{available}. Define one focused test function and return its exact name."
         )
+    undefined = _undefined_test_globals(test.code, paths[0])
+    if undefined:
+        return (
+            "The test references name(s) that are not defined or imported: "
+            f"{', '.join(undefined)}. Replace placeholders with real values, or define "
+            "or import each name before using it."
+        )
     return None
+
+
+def _undefined_test_globals(code: str, test_path: list[str]) -> list[str]:
+    """Find obvious unresolved globals in a test before launching pytest."""
+    module = symtable.symtable(code, REPRO_FILE_NAME, "exec")
+    module_names = {
+        symbol.get_name()
+        for symbol in module.get_symbols()
+        if symbol.is_assigned() or symbol.is_imported() or symbol.is_namespace()
+    }
+    test_table = module
+    for name in test_path:
+        matches = [child for child in test_table.get_children() if child.get_name() == name]
+        if not matches:
+            return []  # AST validation already reports a missing collectable test.
+        test_table = matches[0]
+
+    special_names = {"__name__", "__file__", "__package__", "__doc__"}
+    return sorted({
+        symbol.get_name()
+        for symbol in test_table.get_symbols()
+        if symbol.is_global()
+        and symbol.is_referenced()
+        and symbol.get_name() not in module_names
+        and symbol.get_name() not in special_names
+        and not hasattr(builtins, symbol.get_name())
+    })
 
 
 def _pytest_test_paths(tree: ast.Module, name: str | None = None) -> list[list[str]]:
