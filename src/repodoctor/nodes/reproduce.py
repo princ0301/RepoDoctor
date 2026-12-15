@@ -1,6 +1,7 @@
 """Write and validate a failing test for the issue (unless the user supplied one)."""
 
 import ast
+import textwrap
 import warnings
 from dataclasses import asdict
 from pathlib import Path
@@ -116,6 +117,25 @@ def _normalize_test_name(test: ReproTest) -> ReproTest:
             return test.model_copy(update={
                 "test_name": test_name,
                 "code": "\n".join(lines),
+            })
+    if not pytest_paths and not function_nodes and tree.body:
+        # Some model responses provide valid test statements but omit the def line.
+        # Wrap those statements so we can validate the behavior before spending another call.
+        if any(
+            isinstance(node, ast.ImportFrom) and node.module == "__future__"
+            for node in tree.body
+        ):
+            return test
+        has_test_statements = any(
+            not isinstance(node, (ast.Import, ast.ImportFrom)) for node in tree.body
+        )
+        if has_test_statements:
+            code = "def test_repodoctor_repro():\n" + textwrap.indent(
+                test.code.rstrip(), "    "
+            )
+            return test.model_copy(update={
+                "test_name": "test_repodoctor_repro",
+                "code": code,
             })
     return test
 
