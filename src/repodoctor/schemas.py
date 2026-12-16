@@ -1,3 +1,4 @@
+import ast
 import json
 import re
 
@@ -24,7 +25,10 @@ class ExploreResult(BaseModel):
 
 class FixProposal(BaseModel):
     reasoning: str = Field(default="", description="Brief explanation of the fix")
-    edits: list[Edit] = Field(default_factory=list, description="Exact search/replace edits")
+    edits: list[Edit] = Field(
+        default_factory=list,
+        description="Exact search/replace edits as an array of objects, not a JSON string",
+    )
     need_more_files: list[str] = Field(
         default_factory=list,
         description="Only if you cannot write edits without seeing other files: their paths "
@@ -41,12 +45,20 @@ class FixProposal(BaseModel):
             candidate = v.strip()
             if candidate.startswith("```") and candidate.endswith("```"):
                 candidate = candidate.strip("`").removeprefix("json").strip()
-            try:
-                decoded = json.loads(candidate)
-            except json.JSONDecodeError:
-                decoded = None
-            if isinstance(decoded, list):
-                return decoded
+            decoded = candidate
+            for _ in range(2):
+                if not isinstance(decoded, str):
+                    break
+                try:
+                    decoded = json.loads(decoded)
+                except json.JSONDecodeError:
+                    try:
+                        decoded = ast.literal_eval(decoded)
+                    except (ValueError, SyntaxError):
+                        decoded = None
+                        break
+                if isinstance(decoded, list):
+                    return decoded
             if info.field_name == "need_more_files":
                 return [p.strip() for p in re.split(r"[,\n]", v) if p.strip()]
         return v
